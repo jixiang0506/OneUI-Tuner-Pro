@@ -286,6 +286,7 @@ class TunerRepository(private val context: Context, private val dao: OperationSn
         var cancelled = false
         var firstError: String? = null
         val failedTitles = mutableListOf<String>()
+        var failedTitlesSnapshot: List<String> = emptyList()
 
         onProgress?.invoke(
             RestoreProgressState(
@@ -313,7 +314,7 @@ class TunerRepository(private val context: Context, private val dao: OperationSn
                     failed = failed,
                     currentTitle = e.title,
                     currentCategory = e.category.labelZh,
-                    failedTitles = failedTitles.toList()
+                    failedTitles = failedTitlesSnapshot
                 )
             )
 
@@ -338,6 +339,7 @@ class TunerRepository(private val context: Context, private val dao: OperationSn
             } else {
                 failed++
                 failedTitles.add(e.title)
+                failedTitlesSnapshot = failedTitles.toList()
             }
             completed++
 
@@ -350,7 +352,7 @@ class TunerRepository(private val context: Context, private val dao: OperationSn
                     failed = failed,
                     currentTitle = e.title,
                     currentCategory = e.category.labelZh,
-                    failedTitles = failedTitles.toList()
+                    failedTitles = failedTitlesSnapshot
                 )
             )
         }
@@ -374,7 +376,7 @@ class TunerRepository(private val context: Context, private val dao: OperationSn
                 finished = true,
                 cancelled = cancelled,
                 summaryMessage = summary,
-                failedTitles = failedTitles.toList()
+                failedTitles = failedTitlesSnapshot
             )
         )
 
@@ -489,6 +491,64 @@ class TunerRepository(private val context: Context, private val dao: OperationSn
         }
         if (list.isNotEmpty()) dao.insertAll(list); OperationActionOutcome(true, if (list.isNotEmpty()) "已同步接管 ${list.size} 项外部调校至还原账本" else "当前已识别改动均已在账本中", mode)
     }
+    suspend fun repairSubtitleAssistant(current: SubtitleAssistantState): OperationActionOutcome = withContext(Dispatchers.IO) {
+        val targetSub = current.subtitlesInstalled || !current.anyInstalled
+        val targetLc = current.liveCaptionInstalled || !current.anyInstalled
+        val cmds = buildList {
+            if (targetSub) add("pm enable --user 0 ${DeviceInspector.PKG_SAMSUNG_SUBTITLES} 2>/dev/null || pm enable ${DeviceInspector.PKG_SAMSUNG_SUBTITLES}")
+            if (targetLc) add("pm enable --user 0 ${DeviceInspector.PKG_SAMSUNG_LIVE_CAPTION} 2>/dev/null || pm enable ${DeviceInspector.PKG_SAMSUNG_LIVE_CAPTION}")
+        }
+        val preview = (cmds + listOf("cmd statusbar add-tile ${DeviceInspector.SUBTITLE_QS_TILE_COMPONENT}")).joinToString(" && ")
+        if (!shizukuReady()) {
+            return@withContext OperationActionOutcome(false, "未连接或未授权 Shizuku，无法启用字幕助手与实时字幕组件", ExecutionMode.GUIDED_STAGE, preview)
+        }
+
+        val enableResults = shizukuBridge.executeShellBatch(cmds)
+        val firstFail = enableResults.firstOrNull { !it.isSuccess }
+        if (firstFail != null && enableResults.none { it.isSuccess }) {
+            return@withContext OperationActionOutcome(false, "启用字幕助手失败：${firstFail.stderr.ifBlank { firstFail.stdout }}", ExecutionMode.SHIZUKU, preview)
+        }
+
+        val verifyOut = shizukuBridge.executeShell(
+            "echo ::SUB::; (dumpsys package ${DeviceInspector.PKG_SAMSUNG_SUBTITLES} 2>/dev/null | grep -m1 'User 0:' || true); " +
+                "echo ::LC::; (dumpsys package ${DeviceInspector.PKG_SAMSUNG_LIVE_CAPTION} 2>/dev/null | grep -m1 'User 0:' || true); " +
+                "echo ::QT::; settings get secure sysui_qs_tiles 2>/dev/null || true"
+        ).stdout
+        val subLine = verifyOut.substringAfter("::SUB::", "").substringBefore("::LC::").trim()
+        val lcLine = verifyOut.substringAfter("::LC::", "").substringBefore("::QT::").trim()
+        val liveTiles = verifyOut.substringAfter("::QT::", "").trim().takeUnless { it.isEmpty() || it == "null" }
+            ?: inspector.readSettingRawValue(SettingNamespace.SECURE, "sysui_qs_tiles")
+
+        val subState = DeviceInspector.parseUser0PackageState(subLine)
+        val lcState = DeviceInspector.parseUser0PackageState(lcLine)
+        if ((subState != null && subState.first && subState.second != 1) || (lcState != null && lcState.first && lcState.second != 1)) {
+            return@withContext OperationActionOutcome(
+                false,
+                "复核未通过：字幕助手 enabled=${subState?.second ?: "?"}，实时字幕 enabled=${lcState?.second ?: "?"}",
+                ExecutionMode.SHIZUKU,
+                preview
+            )
+        }
+
+        val mergedTiles = if (targetSub && !DeviceInspector.hasSubtitleQsTile(liveTiles)) {
+            val next = DeviceInspector.appendSubtitleQsTile(liveTiles)
+            shizukuBridge.executeShell("settings put secure sysui_qs_tiles \"$next\"")
+            next
+        } else {
+            liveTiles
+        }
+        shizukuBridge.executeShell("cmd statusbar add-tile ${DeviceInspector.SUBTITLE_QS_TILE_COMPONENT} 2>/dev/null || true")
+
+        val now = System.currentTimeMillis()
+        listOf("pkg:${DeviceInspector.PKG_SAMSUNG_SUBTITLES}", "pkg:${DeviceInspector.PKG_SAMSUNG_LIVE_CAPTION}").forEach { key ->
+            dao.getActiveByKey(key)?.let { dao.update(it.copy(status = OperationStatus.UNDONE, updatedAtMillis = now)) }
+        }
+        inspector.patchSubtitleAssistantRepaired(subEnabled = targetSub, lcEnabled = targetLc, qsTilesRaw = mergedTiles)
+
+        val tileNote = if (targetSub && !DeviceInspector.hasSubtitleQsTile(liveTiles)) "并补回快捷面板磁贴" else "并刷新快捷面板磁贴"
+        OperationActionOutcome(true, "已修复国行字幕助手：核心包与实时字幕已启用 (enabled=1)，$tileNote", ExecutionMode.SHIZUKU, preview)
+    }
+
     suspend fun buildUndoScriptText() = withContext(Dispatchers.IO) {
         val list = dao.getAllAppliedOnce(); if (list.isEmpty()) return@withContext "# 当前没有需要还原的生效更改\n"
         buildString { appendLine("#!/system/bin/sh\n# 三星净化 - One UI 一键可逆还原脚本 (${list.size} 项)\n"); list.forEach { appendLine("# [${it.category.labelZh}] ${it.title} (${it.targetIdentifier})\n${it.undoCommand}\n") } }

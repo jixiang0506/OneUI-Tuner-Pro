@@ -7,7 +7,6 @@ import android.content.pm.*
 import android.net.ConnectivityManager
 import android.os.*
 import android.provider.Settings
-import android.telephony.TelephonyManager
 import androidx.compose.runtime.Immutable
 import com.example.data.local.OperationSnapshotEntity
 import com.example.data.registry.*
@@ -24,16 +23,43 @@ enum class ThermalSeverity(val labelZh: String) { COOL("温度清凉"), NORMAL("
 enum class ThermalActionTarget { POWER_SAVER, BACKGROUND_APPS, SYSTEM_SETTINGS, COMPONENTS }
 enum class ShakeAdRiskTier(val labelZh: String) { HIGH("高风险 · 传感器权限 + 广告SDK"), MEDIUM("中风险 · 含开屏/摇一摇广告SDK"), LOW("提示 · 申请高频传感器权限") }
 @Immutable data class HeatingSuggestion(val titleZh: String, val detailZh: String, val actionLabelZh: String? = null, val actionTarget: ThermalActionTarget? = null)
-@Immutable data class ThermalDiagnosticSnapshot(val cpuTempC: Float? = null, val motherboardTempC: Float? = null, val gpuTempC: Float? = null, val batteryTempC: Float? = null, val skinTempC: Float? = null, val cpuSensorSource: String? = null, val motherboardSensorSource: String? = null, val isCharging: Boolean = false, val chargeTypeLabel: String = "电池供电", val batteryLevelPct: Int = -1, val powerThermalStatus: Int = 0, val thermalStatusLabelZh: String = "正常", val thermalHeadroom: Float? = null, val severity: ThermalSeverity = ThermalSeverity.NORMAL, val heatingCauses: List<String> = emptyList(), val suggestions: List<HeatingSuggestion> = emptyList(), val sampledAtMillis: Long = 0L)
-@Immutable data class DeviceTelemetryProfile(val manufacturer: String, val model: String, val androidVersion: String, val sdkInt: Int, val buildDisplay: String, val oneUiVersionLabel: String, val cscCode: String, val isSamsungDevice: Boolean, val isChinaRom: Boolean, val carrierOperatorName: String, val canWriteSystemSettings: Boolean, val isDataSaverEnabled: Boolean)
-data class LiveSystemAuditProbe(val disabledPackages: Set<String> = emptySet(), val backgroundRestrictedPackages: Set<String> = emptySet(), val clipboardRestrictedPackages: Set<String> = emptySet(), val sensorRestrictedPackages: Set<String> = emptySet(), val networkRestrictedUids: Set<Int> = emptySet(), val blockedNetworkUids: Set<Int> = emptySet(), val allInstalledPackages: Set<String> = emptySet(), val deviceIdleWhitelist: Set<String>? = null)
-@Immutable data class LiveSystemSettingState(val definition: SystemSettingDefinition, val currentValue: String, val isRawPresent: Boolean, val isModifiedByUser: Boolean, val isDifferentFromDefault: Boolean, val appliedSnapshotId: Long? = null) { val isActiveOrModified get() = isModifiedByUser || isDifferentFromDefault }
+@Immutable data class ThermalDiagnosticSnapshot(val cpuTempC: Float? = null, val motherboardTempC: Float? = null, val gpuTempC: Float? = null, val batteryTempC: Float? = null, val skinTempC: Float? = null, val cpuSensorSource: String? = null, val motherboardSensorSource: String? = null, val chargeTypeLabel: String = "电池供电", val batteryLevelPct: Int = -1, val thermalStatusLabelZh: String = "正常", val thermalHeadroom: Float? = null, val severity: ThermalSeverity = ThermalSeverity.NORMAL, val heatingCauses: List<String> = emptyList(), val suggestions: List<HeatingSuggestion> = emptyList(), val sampledAtMillis: Long = 0L)
+@Immutable data class DeviceTelemetryProfile(val manufacturer: String, val model: String, val androidVersion: String, val sdkInt: Int, val oneUiVersionLabel: String, val cscCode: String, val canWriteSystemSettings: Boolean, val isDataSaverEnabled: Boolean)
+@Immutable data class SubtitleAssistantState(
+    val subtitlesInstalled: Boolean = false,
+    val subtitlesEnabledCode: Int = -1,
+    val subtitlesEnabled: Boolean = false,
+    val liveCaptionInstalled: Boolean = false,
+    val liveCaptionEnabledCode: Int = -1,
+    val liveCaptionEnabled: Boolean = false,
+    val hasQsTile: Boolean = false
+) {
+    val anyInstalled get() = subtitlesInstalled || liveCaptionInstalled
+    val subtitlesNeedsEnable get() = subtitlesInstalled && (!subtitlesEnabled || subtitlesEnabledCode == 0)
+    val liveCaptionNeedsEnable get() = liveCaptionInstalled && (!liveCaptionEnabled || liveCaptionEnabledCode == 0)
+    val tileNeedsRestore get() = subtitlesInstalled && !hasQsTile
+    val needsRepair get() = subtitlesNeedsEnable || liveCaptionNeedsEnable || tileNeedsRestore
+}
+data class LiveSystemAuditProbe(
+    val disabledPackages: Set<String> = emptySet(),
+    val backgroundRestrictedPackages: Set<String> = emptySet(),
+    val clipboardRestrictedPackages: Set<String> = emptySet(),
+    val sensorRestrictedPackages: Set<String> = emptySet(),
+    val networkRestrictedUids: Set<Int> = emptySet(),
+    val blockedNetworkUids: Set<Int> = emptySet(),
+    val allInstalledPackages: Set<String> = emptySet(),
+    val deviceIdleWhitelist: Set<String>? = null,
+    val subtitlesUser0: Pair<Boolean, Int>? = null,
+    val liveCaptionUser0: Pair<Boolean, Int>? = null,
+    val qsTilesRaw: String? = null
+)
+@Immutable data class LiveSystemSettingState(val definition: SystemSettingDefinition, val currentValue: String, val isModifiedByUser: Boolean, val isDifferentFromDefault: Boolean, val appliedSnapshotId: Long? = null) { val isActiveOrModified get() = isModifiedByUser || isDifferentFromDefault }
 @Immutable data class ManagedAppState(val packageName: String, val appName: String, val uid: Int, val isSystemApp: Boolean, val isStopped: Boolean, val isRunningProcess: Boolean, val isIgnoringBatteryOptimization: Boolean, val hasInternetPermission: Boolean, val isBackgroundRestrictedByTuner: Boolean, val appliedSnapshotId: Long? = null, val isClipboardRestrictedByTuner: Boolean = false, val clipboardSnapshotId: Long? = null, val networkMode: AppNetworkMode = AppNetworkMode.ALLOW, val networkSnapshotId: Long? = null) { val isNetworkRestrictedByTuner get() = networkMode != AppNetworkMode.ALLOW }
-@Immutable data class DetectedBloatwareState(val packageName: String, val titleZh: String, val installedAppLabel: String?, val category: BloatCategory, val riskLevel: ComponentRiskLevel, val descriptionZh: String, val isInstalled: Boolean, val isEnabled: Boolean, val isStopped: Boolean, val isRunning: Boolean, val componentCountLabel: String, val appliedSnapshotId: Long? = null) { val isControlledOrDisabled get() = appliedSnapshotId != null || (isInstalled && !isEnabled) }
-@Immutable data class DetectedTelemetryState(val packageName: String, val titleZh: String, val carrierOrSourceZh: String, val riskLevel: ComponentRiskLevel, val behaviorZh: String, val isInstalled: Boolean, val isEnabled: Boolean, val isStopped: Boolean, val isRunning: Boolean, val receiverCount: Int, val serviceCount: Int, val isDynamicHeuristicHit: Boolean = false, val appliedSnapshotId: Long? = null) { val isControlledOrDisabled get() = appliedSnapshotId != null || (isInstalled && !isEnabled) }
+@Immutable data class DetectedBloatwareState(val packageName: String, val titleZh: String, val installedAppLabel: String?, val category: BloatCategory, val riskLevel: ComponentRiskLevel, val descriptionZh: String, val isInstalled: Boolean, val isEnabled: Boolean, val componentCountLabel: String, val appliedSnapshotId: Long? = null) { val isControlledOrDisabled get() = appliedSnapshotId != null || (isInstalled && !isEnabled) }
+@Immutable data class DetectedTelemetryState(val packageName: String, val titleZh: String, val carrierOrSourceZh: String, val riskLevel: ComponentRiskLevel, val behaviorZh: String, val isInstalled: Boolean, val isEnabled: Boolean, val isRunning: Boolean, val receiverCount: Int, val serviceCount: Int, val isDynamicHeuristicHit: Boolean = false, val appliedSnapshotId: Long? = null) { val isControlledOrDisabled get() = appliedSnapshotId != null || (isInstalled && !isEnabled) }
 @Immutable data class DetectedShakeAdAppState(val packageName: String, val appName: String, val riskTier: ShakeAdRiskTier, val detectedSdks: List<String>, val detectedSensorPermissions: List<String>, val matchedAdComponents: List<String>, val isDisabledByTuner: Boolean, val appliedSnapshotId: Long? = null)
 @Immutable data class SmartManagerFeatureState(val definition: SmartManagerFeatureDef, val isInstalledOrSupported: Boolean, val isCurrentlyEnabled: Boolean, val isModifiedOutsideDb: Boolean, val rawValueLabel: String, val appliedSnapshotId: Long? = null, val resolvedTarget: String = definition.targetKeyOrPackage)
-data class FullInspectionBundle(val profile: DeviceTelemetryProfile, val probe: LiveSystemAuditProbe, val settings: List<LiveSystemSettingState>, val smartManager: List<SmartManagerFeatureState>, val apps: List<ManagedAppState>, val bloat: List<DetectedBloatwareState>, val telemetry: List<DetectedTelemetryState>, val shakeAds: List<DetectedShakeAdAppState>)
+data class FullInspectionBundle(val profile: DeviceTelemetryProfile, val probe: LiveSystemAuditProbe, val settings: List<LiveSystemSettingState>, val smartManager: List<SmartManagerFeatureState>, val apps: List<ManagedAppState>, val bloat: List<DetectedBloatwareState>, val telemetry: List<DetectedTelemetryState>, val shakeAds: List<DetectedShakeAdAppState>, val subtitleAssistant: SubtitleAssistantState = SubtitleAssistantState())
 private data class CachedDeviceInventory(val launcherPackages: List<ManagedAppState>, val shakeAds: List<DetectedShakeAdAppState>, val bloatBase: List<DetectedBloatwareState>, val telemetryBase: List<DetectedTelemetryState>)
 private data class StaticAppSnapshot(val lastUpdateTime: Long, val uid: Int, val label: String, val isSystemApp: Boolean, val hasInternetPermission: Boolean, val shakeAdTemplate: DetectedShakeAdAppState?)
 private data class CachedThermalNodes(val cpu: Pair<String, String>? = null, val board: Pair<String, String>? = null, val gpu: Pair<String, String>? = null, val skin: Pair<String, String>? = null, val viaShizuku: Boolean = false)
@@ -50,8 +76,7 @@ class DeviceInspector(private val context: Context) {
     private val baseProfile by lazy {
         val mfg = Build.MANUFACTURER.orEmpty(); val csc = prop("ro.csc.sales_code").ifBlank { prop("ril.sales_code") }.ifBlank { "未知" }; val oneUi = prop("ro.build.version.oneui").toIntOrNull()
         val uiLabel = when { oneUi != null && oneUi >= 10000 -> "One UI ${oneUi / 10000}.${(oneUi % 10000) / 100}"; mfg.equals("samsung", true) -> "One UI (已识别三星框架)"; else -> "标准 Android ${Build.VERSION.RELEASE} (兼容模式)" }
-        val carrier = runCatching { (context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager)?.let { it.simOperatorName.ifBlank { it.networkOperatorName } } }.getOrNull()?.takeIf { it.isNotBlank() } ?: "未插入 SIM / 离线"
-        DeviceTelemetryProfile(mfg.ifBlank { "Android" }, Build.MODEL.orEmpty().ifBlank { "Unknown" }, Build.VERSION.RELEASE.orEmpty(), Build.VERSION.SDK_INT, Build.DISPLAY.orEmpty(), uiLabel, csc, mfg.equals("samsung", true) || Build.BRAND.equals("samsung", true), csc in CHN_CSC || Build.DISPLAY.contains("CHC", true), carrier, false, false)
+        DeviceTelemetryProfile(mfg.ifBlank { "Android" }, Build.MODEL.orEmpty().ifBlank { "Unknown" }, Build.VERSION.RELEASE.orEmpty(), Build.VERSION.SDK_INT, uiLabel, csc, false, false)
     }
 
     fun canWriteSecureSettings(): Boolean = runCatching {
@@ -66,9 +91,9 @@ class DeviceInspector(private val context: Context) {
     suspend fun probeActiveSystemStateViaShizuku(shizukuBridge: ShizukuBridge): LiveSystemAuditProbe = withContext(Dispatchers.IO) {
         if (!shizukuBridge.isReadyFast() && shizukuBridge.refreshStatus() != ShizukuStatus.READY) return@withContext LiveSystemAuditProbe().also { cachedProbe = it }
         coroutineScope {
-            val pkgJob = async { shizukuBridge.executeShell("echo ::D::; pm list packages -d; echo ::A::; pm list packages") }
+            val pkgJob = async { shizukuBridge.executeShell("echo ::D::; pm list packages -d; echo ::A::; pm list packages; echo ::SUB::; (dumpsys package $PKG_SAMSUNG_SUBTITLES 2>/dev/null | grep -m1 'User 0:' || true); echo ::LC::; (dumpsys package $PKG_SAMSUNG_LIVE_CAPTION 2>/dev/null | grep -m1 'User 0:' || true)") }
             val opsJob = async { shizukuBridge.executeShell("echo ::B::; cmd appops query-op --user 0 RUN_ANY_IN_BACKGROUND ignore 2>/dev/null || cmd appops query-op RUN_ANY_IN_BACKGROUND ignore; echo ::C::; cmd appops query-op --user 0 READ_CLIPBOARD ignore 2>/dev/null || cmd appops query-op READ_CLIPBOARD ignore; echo ::S::; cmd appops query-op --user 0 BODY_SENSORS ignore 2>/dev/null; cmd appops query-op --user 0 ACTIVITY_RECOGNITION ignore 2>/dev/null; cmd appops query-op --user 0 HIGH_SAMPLING_RATE_SENSORS ignore 2>/dev/null") }
-            val netJob = async { shizukuBridge.executeShell("echo ::N::; cmd netpolicy list restrict-background-blacklist; echo ::W::; dumpsys deviceidle whitelist 2>/dev/null; echo ::F::; (dumpsys connectivity trafficcontroller 2>/dev/null | grep -A 25 'OEM_DENY_3' || dumpsys network_management 2>/dev/null | grep -A 25 'OEM_DENY_3')") }
+            val netJob = async { shizukuBridge.executeShell("echo ::N::; cmd netpolicy list restrict-background-blacklist; echo ::W::; dumpsys deviceidle whitelist 2>/dev/null; echo ::F::; (dumpsys connectivity trafficcontroller 2>/dev/null | grep -A 25 'OEM_DENY_3' || dumpsys network_management 2>/dev/null | grep -A 25 'OEM_DENY_3'); echo ::QT::; settings get secure sysui_qs_tiles 2>/dev/null || true") }
             val combined = buildString {
                 appendLine(pkgJob.await().stdout)
                 appendLine(opsJob.await().stdout)
@@ -77,8 +102,33 @@ class DeviceInspector(private val context: Context) {
             val sec = splitSections(combined)
             val blocked = NUM_5_6_REGEX.findAll(sec["F"].orEmpty()).mapNotNull { it.groupValues[1].toIntOrNull() }.filter { it >= 10000 }.toSet()
             val whitelist = sec["W"].orEmpty().lineSequence().mapNotNull { it.substringAfter(',', "").substringBefore(',').trim().takeIf { p -> p.contains('.') } }.toSet()
-            LiveSystemAuditProbe(parsePkgLines(sec["D"]), parseAppOps(sec["B"]), parseAppOps(sec["C"]), parseAppOps(sec["S"]), sec["N"].orEmpty().split(WS_REGEX).mapNotNull { it.trim().toIntOrNull() }.toSet(), blocked, parsePkgLines(sec["A"]), whitelist).also { cachedProbe = it }
+            val qtRaw = sec["QT"]?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+            LiveSystemAuditProbe(
+                disabledPackages = parsePkgLines(sec["D"]),
+                backgroundRestrictedPackages = parseAppOps(sec["B"]),
+                clipboardRestrictedPackages = parseAppOps(sec["C"]),
+                sensorRestrictedPackages = parseAppOps(sec["S"]),
+                networkRestrictedUids = sec["N"].orEmpty().split(WS_REGEX).mapNotNull { it.trim().toIntOrNull() }.toSet(),
+                blockedNetworkUids = blocked,
+                allInstalledPackages = parsePkgLines(sec["A"]),
+                deviceIdleWhitelist = whitelist,
+                subtitlesUser0 = parseUser0PackageState(sec["SUB"]),
+                liveCaptionUser0 = parseUser0PackageState(sec["LC"]),
+                qsTilesRaw = qtRaw
+            ).also { cachedProbe = it }
         }
+    }
+
+    fun patchSubtitleAssistantRepaired(subEnabled: Boolean, lcEnabled: Boolean, qsTilesRaw: String?) {
+        val nextDisabled = cachedProbe.disabledPackages.toMutableSet()
+        if (subEnabled) nextDisabled.remove(PKG_SAMSUNG_SUBTITLES)
+        if (lcEnabled) nextDisabled.remove(PKG_SAMSUNG_LIVE_CAPTION)
+        cachedProbe = cachedProbe.copy(
+            disabledPackages = nextDisabled,
+            subtitlesUser0 = if (subEnabled) (true to PackageManager.COMPONENT_ENABLED_STATE_ENABLED) else cachedProbe.subtitlesUser0,
+            liveCaptionUser0 = if (lcEnabled) (true to PackageManager.COMPONENT_ENABLED_STATE_ENABLED) else cachedProbe.liveCaptionUser0,
+            qsTilesRaw = qsTilesRaw ?: cachedProbe.qsTilesRaw
+        )
     }
 
     fun patchProbePackageDisabled(pkg: String, disabled: Boolean) { cachedProbe = cachedProbe.copy(disabledPackages = if (disabled) cachedProbe.disabledPackages + pkg else cachedProbe.disabledPackages - pkg); cachedInventory = cachedInventory?.let { i -> i.copy(bloatBase = i.bloatBase.map { if (it.packageName == pkg) it.copy(isEnabled = !disabled) else it }, telemetryBase = i.telemetryBase.map { if (it.packageName == pkg) it.copy(isEnabled = !disabled) else it }) } }
@@ -113,7 +163,8 @@ class DeviceInspector(private val context: Context) {
             val shakeSortJob = async(Dispatchers.Default) {
                 inv.shakeAds.map { a -> val s = activeSnapshotsByKey["shake:${a.packageName}"]; a.copy(isDisabledByTuner = s != null || a.packageName in liveDisabledShakePkgs || (a.matchedAdComponents.isEmpty() && a.packageName in probe.sensorRestrictedPackages), appliedSnapshotId = s) }.sortedWith(SHAKE_SORT)
             }
-            FullInspectionBundle(readDeviceProfile(), probe, settingsJob.await(), smJob.await(), appsSortJob.await(), bloatSortJob.await(), telSortJob.await(), shakeSortJob.await())
+            val subJob = async { inspectSubtitleAssistant(probe) }
+            FullInspectionBundle(readDeviceProfile(), probe, settingsJob.await(), smJob.await(), appsSortJob.await(), bloatSortJob.await(), telSortJob.await(), shakeSortJob.await(), subJob.await())
         }
     }
 
@@ -122,15 +173,46 @@ class DeviceInspector(private val context: Context) {
         coroutineScope {
             val settingsJob = async { inspectSystemSettings(activeSnapshotsByKey) }
             val smJob = async { inspectSmartManagerFeatures(activeSnapshotsByKey, LiveSystemAuditProbe()) }
-            val bloatJob = async { OneUiCatalog.bloatwareRegistry.map { e -> val (_, ai, en) = inspectPkgBasic(pm, e.packageName); DetectedBloatwareState(e.packageName, e.titleZh, null, e.category, e.riskLevel, e.descriptionZh, ai != null, en, true, false, if (ai != null) "已安装" else "未安装") } }
-            val telJob = async { OneUiCatalog.carrierTelemetryRegistry.map { e -> val (_, ai, en) = inspectPkgBasic(pm, e.packageName); DetectedTelemetryState(e.packageName, e.titleZh, e.carrierOrSourceZh, e.riskLevel, e.behaviorZh, ai != null, en, true, false, 0, 0) } }
+            val bloatJob = async { OneUiCatalog.bloatwareRegistry.map { e -> val (_, ai, en) = inspectPkgBasic(pm, e.packageName); DetectedBloatwareState(e.packageName, e.titleZh, null, e.category, e.riskLevel, e.descriptionZh, ai != null, en, if (ai != null) "已安装" else "未安装") } }
+            val telJob = async { OneUiCatalog.carrierTelemetryRegistry.map { e -> val (_, ai, en) = inspectPkgBasic(pm, e.packageName); DetectedTelemetryState(e.packageName, e.titleZh, e.carrierOrSourceZh, e.riskLevel, e.behaviorZh, ai != null, en, false, 0, 0) } }
+            val subJob = async { inspectSubtitleAssistant(LiveSystemAuditProbe()) }
             val launcherCountApps = queryLauncherActivities(pm).mapNotNull { it.activityInfo }.distinctBy { it.packageName }.map { act ->
                 val ai = act.applicationInfo
                 val isSys = ai != null && (ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
                 ManagedAppState(act.packageName, act.packageName, ai?.uid ?: 0, isSys, false, false, false, false, false)
             }
-            FullInspectionBundle(readDeviceProfile(), LiveSystemAuditProbe(), settingsJob.await(), smJob.await(), launcherCountApps, bloatJob.await(), telJob.await(), emptyList())
+            FullInspectionBundle(readDeviceProfile(), LiveSystemAuditProbe(), settingsJob.await(), smJob.await(), launcherCountApps, bloatJob.await(), telJob.await(), emptyList(), subJob.await())
         }
+    }
+
+    fun inspectSubtitleAssistant(probe: LiveSystemAuditProbe = cachedProbe): SubtitleAssistantState {
+        val pm = context.packageManager
+        fun evalPkg(pkg: String, user0: Pair<Boolean, Int>?): Triple<Boolean, Int, Boolean> {
+            val ai = getPkgInfo(pm, pkg, 0)?.applicationInfo
+            val installed = user0?.first ?: (ai != null || pkg in probe.allInstalledPackages)
+            val code = user0?.second ?: if (ai != null) runCatching { pm.getApplicationEnabledSetting(pkg) }.getOrDefault(-1) else -1
+            val enabled = when {
+                !installed -> false
+                code == PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+                code in 2..4 -> false
+                pkg in probe.disabledPackages -> false
+                ai != null -> ai.enabled
+                else -> true
+            }
+            return Triple(installed, code, enabled)
+        }
+        val (subInst, subCode, subEn) = evalPkg(PKG_SAMSUNG_SUBTITLES, probe.subtitlesUser0)
+        val (lcInst, lcCode, lcEn) = evalPkg(PKG_SAMSUNG_LIVE_CAPTION, probe.liveCaptionUser0)
+        val tilesRaw = readSettingRawValue(SettingNamespace.SECURE, "sysui_qs_tiles") ?: probe.qsTilesRaw
+        return SubtitleAssistantState(
+            subtitlesInstalled = subInst,
+            subtitlesEnabledCode = subCode,
+            subtitlesEnabled = subEn,
+            liveCaptionInstalled = lcInst,
+            liveCaptionEnabledCode = lcCode,
+            liveCaptionEnabled = lcEn,
+            hasQsTile = hasSubtitleQsTile(tilesRaw)
+        )
     }
 
     suspend fun inspectThermalDiagnostics(shizukuBridge: ShizukuBridge? = null, apps: List<ManagedAppState> = emptyList(), settings: List<LiveSystemSettingState> = emptyList(), smartManager: List<SmartManagerFeatureState> = emptyList(), activeTelemetryCount: Int = 0): ThermalDiagnosticSnapshot = withContext(Dispatchers.IO) {
@@ -145,7 +227,7 @@ class DeviceInspector(private val context: Context) {
     }
 
     private suspend fun readThermalZoneTempsFast(shizukuBridge: ShizukuBridge?): ThermalReading = thermalMutex.withLock {
-        val ready = shizukuBridge != null && (shizukuBridge.isReadyFast() || shizukuBridge.refreshStatus() == ShizukuStatus.READY); var n = cachedThermalNodes
+        val ready = shizukuBridge != null && shizukuBridge.isReadyFast(); var n = cachedThermalNodes
         if (n == null && !directThermalChecked) { directThermalChecked = true; n = File("/sys/class/thermal").listFiles { f -> f.name.startsWith("thermal_zone") }?.mapNotNull { z -> runCatching { File(z, "type").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() && parseThermalTemp(runCatching { File(z, "temp").readText() }.getOrNull()) != null }?.let { z.absolutePath to it } }?.let { matchThermalNodes(it, false) }?.also { cachedThermalNodes = it } }
         val cur = n
         if (ready && (cur == null || (cur.cpu == null && cur.board == null && !cur.viaShizuku))) {
@@ -195,7 +277,7 @@ class DeviceInspector(private val context: Context) {
             if (activeTelemetryCount > 0 && severity >= ThermalSeverity.WARM) add(HeatingSuggestion("停用遥测与自启动广告服务", "前往「净化检测」冻结 DiagMon/运营商遥测与摇一摇广告组件，减少周期唤醒。", "去净化", ThermalActionTarget.COMPONENTS))
             if (isEmpty()) add(HeatingSuggestion("温控健康 · 保持当前净化配置", "维持墓碑冻结与按需联网策略即可持续保持低功耗和较低机身温度。"))
         }
-        return ThermalDiagnosticSnapshot(cpuTempC, motherboardTempC, gpuTempC, batteryTempC, skinTempC, cpuSensorSource, motherboardSensorSource, isCharging, chargeTypeLabel, batteryLevelPct, powerThermalStatus, statusLabel, thermalHeadroom, severity, causes, suggestions, sampledAtMillis)
+        return ThermalDiagnosticSnapshot(cpuTempC, motherboardTempC, gpuTempC, batteryTempC, skinTempC, cpuSensorSource, motherboardSensorSource, chargeTypeLabel, batteryLevelPct, statusLabel, thermalHeadroom, severity, causes, suggestions, sampledAtMillis)
     }
 
     private suspend fun refreshLiveDisabledShakeSet(shakeAds: List<DetectedShakeAdAppState>) = coroutineScope {
@@ -225,17 +307,17 @@ class DeviceInspector(private val context: Context) {
                         else -> "adaptive_120"
                     }
                     val present = minRaw != null || peakRaw != null
-                    LiveSystemSettingState(d, resolved, present, snapId != null, present && resolved != d.defaultFallbackValue, snapId)
+                    LiveSystemSettingState(d, resolved, snapId != null, present && resolved != d.defaultFallbackValue, snapId)
                 }
                 "preferred_network_mode" -> {
                     val raw = (readSettingRawValue(SettingNamespace.GLOBAL, "preferred_network_mode1")
                         ?: readSettingRawValue(SettingNamespace.GLOBAL, "preferred_network_mode"))
                         ?.substringBefore(',')?.trim()
-                    LiveSystemSettingState(d, raw ?: d.defaultFallbackValue, raw != null, snapId != null, raw != null && raw != d.defaultFallbackValue, snapId)
+                    LiveSystemSettingState(d, raw ?: d.defaultFallbackValue, snapId != null, raw != null && raw != d.defaultFallbackValue, snapId)
                 }
                 else -> {
                     val raw = readSettingRawValue(d.namespace, d.key)
-                    LiveSystemSettingState(d, raw ?: d.defaultFallbackValue, raw != null, snapId != null, raw != null && raw != normalizeSettingValue(d.key, d.defaultFallbackValue), snapId)
+                    LiveSystemSettingState(d, raw ?: d.defaultFallbackValue, snapId != null, raw != null && raw != normalizeSettingValue(d.key, d.defaultFallbackValue), snapId)
                 }
             }
         }
@@ -294,8 +376,8 @@ class DeviceInspector(private val context: Context) {
 
     private suspend fun scanFullInventoryOnce(probe: LiveSystemAuditProbe): CachedDeviceInventory = coroutineScope {
         val pm = context.packageManager; val pwr = if (probe.deviceIdleWhitelist == null) context.getSystemService(Context.POWER_SERVICE) as? PowerManager else null; val running = readRunningProcessPackages()
-        val bloatDef = async(Dispatchers.IO) { OneUiCatalog.bloatwareRegistry.map { e -> val (pi, ai, en) = inspectPkgBasic(pm, e.packageName); val svc = pi?.services?.size ?: 0; val rcv = pi?.receivers?.size ?: 0; DetectedBloatwareState(e.packageName, e.titleZh, ai?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() }, e.category, e.riskLevel, e.descriptionZh, ai != null, en, ai?.let { (it.flags and ApplicationInfo.FLAG_STOPPED) != 0 } ?: true, e.packageName in running, when { ai == null -> "本机未安装"; !en -> "本机已冻结 · 服务 $svc / 广播 $rcv"; else -> "服务 $svc · 广播 $rcv" }) } }
-        val telDef = async(Dispatchers.IO) { OneUiCatalog.carrierTelemetryRegistry.map { e -> val (pi, ai, enLocal) = inspectPkgBasic(pm, e.packageName); val inst = ai != null || e.packageName in probe.allInstalledPackages; val en = when { ai != null -> enLocal; inst -> e.packageName !in probe.disabledPackages; else -> false }; DetectedTelemetryState(e.packageName, e.titleZh, e.carrierOrSourceZh, e.riskLevel, e.behaviorZh, inst, en, ai?.let { (it.flags and ApplicationInfo.FLAG_STOPPED) != 0 } ?: true, e.packageName in running, pi?.receivers?.size ?: 0, pi?.services?.size ?: 0) } }
+        val bloatDef = async(Dispatchers.IO) { OneUiCatalog.bloatwareRegistry.map { e -> val (pi, ai, en) = inspectPkgBasic(pm, e.packageName); val svc = pi?.services?.size ?: 0; val rcv = pi?.receivers?.size ?: 0; DetectedBloatwareState(e.packageName, e.titleZh, ai?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() }, e.category, e.riskLevel, e.descriptionZh, ai != null, en, when { ai == null -> "本机未安装"; !en -> "本机已冻结 · 服务 $svc / 广播 $rcv"; else -> "服务 $svc · 广播 $rcv" }) } }
+        val telDef = async(Dispatchers.IO) { OneUiCatalog.carrierTelemetryRegistry.map { e -> val (pi, ai, enLocal) = inspectPkgBasic(pm, e.packageName); val inst = ai != null || e.packageName in probe.allInstalledPackages; val en = when { ai != null -> enLocal; inst -> e.packageName !in probe.disabledPackages; else -> false }; DetectedTelemetryState(e.packageName, e.titleZh, e.carrierOrSourceZh, e.riskLevel, e.behaviorZh, inst, en, e.packageName in running, pi?.receivers?.size ?: 0, pi?.services?.size ?: 0) } }
         val launcherList = queryLauncherActivities(pm).mapNotNull { it.activityInfo }.filter { it.packageName != context.packageName }
         val launcherByPkg = HashMap<String, MutableSet<String>>(launcherList.size); for (a in launcherList) launcherByPkg.getOrPut(a.packageName) { HashSet(2) }.add(a.name)
         val launcherInfos = launcherList.distinctBy { it.packageName }; val thirdFlags = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS
@@ -324,20 +406,19 @@ class DeviceInspector(private val context: Context) {
         }.awaitAll().flatten()
         val apps = ArrayList<ManagedAppState>(parsed.size); val shakes = ArrayList<DetectedShakeAdAppState>(); val dynTel = ArrayList<DetectedTelemetryState>()
         for ((a, s) in parsed) { apps.add(a); if (s != null) shakes.add(s) }
-        for (pkg in probe.allInstalledPackages) if (pkg != context.packageName && !launcherByPkg.containsKey(pkg) && pkg !in KNOWN_TEL_PKGS && pkg !in KNOWN_BLOAT_PKGS) buildDynamicTelemetryHit(pm, pkg, null, pkg !in probe.disabledPackages, false, running, hasLauncherIcon = false)?.let(dynTel::add)
+        for (pkg in probe.allInstalledPackages) if (pkg != context.packageName && !launcherByPkg.containsKey(pkg) && pkg !in KNOWN_TEL_PKGS && pkg !in KNOWN_BLOAT_PKGS) buildDynamicTelemetryHit(pm, pkg, pkg !in probe.disabledPackages, running)?.let(dynTel::add)
         CachedDeviceInventory(apps, shakes, bloatDef.await(), telDef.await() + dynTel)
     }
 
     private fun inspectPkgBasic(pm: PackageManager, pkg: String): Triple<PackageInfo?, ApplicationInfo?, Boolean> { val pi = getPkgInfo(pm, pkg, PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS); val ai = pi?.applicationInfo; return Triple(pi, ai, ai != null && isPkgEnabledLocal(pm, pkg, ai)) }
-    private fun buildDynamicTelemetryHit(pm: PackageManager, pkg: String, cachedLabel: String?, defEn: Boolean, stopped: Boolean, running: Set<String>, preFetched: PackageInfo? = null, hasLauncherIcon: Boolean = false): DetectedTelemetryState? {
-        if (hasLauncherIcon || isTelemetryAllowlisted(pkg)) return null
-        if (TEL_KEYWORDS.none { pkg.contains(it, true) }) return null
+    private fun buildDynamicTelemetryHit(pm: PackageManager, pkg: String, defEn: Boolean, running: Set<String>): DetectedTelemetryState? {
+        if (isTelemetryAllowlisted(pkg) || TEL_KEYWORDS.none { pkg.contains(it, true) }) return null
         val isAF = pkg.contains("systemhelper", true) || pkg.contains("antifraud", true) || pkg.contains("fanzha", true)
-        val ci = preFetched ?: getPkgInfo(pm, pkg, PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS); val ai = ci?.applicationInfo
+        val ci = getPkgInfo(pm, pkg, PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS); val ai = ci?.applicationInfo
         val isSysOrPriv = ai?.let { (it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0 } ?: true
         if (isAF && !isSysOrPriv) return null
-        val label = cachedLabel ?: ai?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() } ?: pkg
-        return DetectedTelemetryState(pkg, if (isAF) "$label (无图标 SystemHelper / 反诈插件)" else "$label (无图标遥测服务)", if (isAF) "运营商 DM / 反诈启发式" else "无图标系统遥测", ComponentRiskLevel.CAUTION, if (isAF) "已确认无桌面图标且排除高通等底层硬件服务，可通过 Shizuku 立即停止、冻结并随时还原。" else "无桌面图标且包含遥测特征标识，建议按需核查后台服务与广播。", true, ai?.enabled ?: defEn, ai?.let { (it.flags and ApplicationInfo.FLAG_STOPPED) != 0 } ?: stopped, pkg in running, ci?.receivers?.size ?: 0, ci?.services?.size ?: 0, true)
+        val label = ai?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() } ?: pkg
+        return DetectedTelemetryState(pkg, if (isAF) "$label (无图标 SystemHelper / 反诈插件)" else "$label (无图标遥测服务)", if (isAF) "运营商 DM / 反诈启发式" else "无图标系统遥测", ComponentRiskLevel.CAUTION, if (isAF) "已确认无桌面图标且排除高通等底层硬件服务，可通过 Shizuku 立即停止、冻结并随时还原。" else "无桌面图标且包含遥测特征标识，建议按需核查后台服务与广播。", true, ai?.enabled ?: defEn, pkg in running, ci?.receivers?.size ?: 0, ci?.services?.size ?: 0, true)
     }
     private fun isTelemetryAllowlisted(pkg: String): Boolean = pkg in TEL_ALLOWLIST_EXACT || TEL_ALLOWLIST_PREFIXES.any { pkg.startsWith(it, ignoreCase = true) }
 
@@ -361,11 +442,17 @@ class DeviceInspector(private val context: Context) {
     private fun prop(k: String) = runCatching { Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java).invoke(null, k, "") as? String ?: "" }.getOrDefault("").trim()
 
     companion object {
+        const val PKG_SAMSUNG_SUBTITLES = "com.samsung.android.subtitles"
+        const val PKG_SAMSUNG_LIVE_CAPTION = "com.samsung.android.six.livecaption"
+        const val SUBTITLE_QS_TILE_SPEC = "custom(com.samsung.android.subtitles/.quickpanel.TileServer)"
+        const val SUBTITLE_QS_TILE_COMPONENT = "com.samsung.android.subtitles/.quickpanel.TileServer"
+
         private val NUM_5_6_REGEX = Regex("\\b(\\d{5,6})\\b"); private val WS_REGEX = Regex("\\s+"); private val UID_REGEX = Regex("UID (\\d+)")
-        private val CHN_CSC = setOf("CHC", "CHM", "CHU", "CTC", "CHN"); private val ANIM_KEYS = setOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+        private val INSTALLED_REGEX = Regex("installed=(true|false)"); private val ENABLED_CODE_REGEX = Regex("enabled=(\\d+)")
+        private val ANIM_KEYS = setOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
         private val KNOWN_TEL_PKGS = OneUiCatalog.carrierTelemetryRegistry.mapTo(HashSet()) { it.packageName }; private val KNOWN_BLOAT_PKGS = OneUiCatalog.bloatwareRegistry.mapTo(HashSet()) { it.packageName }
         private val TEL_KEYWORDS = listOf("systemhelper", "antifraud", "fanzha", "telemetry", "diagmon", "dqagent", "softsim", "omcagent")
-        private val TEL_ALLOWLIST_EXACT = setOf("com.qualcomm.qti.services.systemhelper", "com.qti.qualcomm.datastatusnotification", "com.samsung.android.smartcallprovider")
+        private val TEL_ALLOWLIST_EXACT = setOf("com.qualcomm.qti.services.systemhelper", "com.qti.qualcomm.datastatusnotification", "com.samsung.android.smartcallprovider", PKG_SAMSUNG_SUBTITLES, PKG_SAMSUNG_LIVE_CAPTION)
         private val TEL_ALLOWLIST_PREFIXES = listOf("com.qualcomm.", "com.qti.", "vendor.qti.", "org.codeaurora.", "com.mediatek.", "com.samsung.android.hardware.", "com.google.android.", "com.android.providers.", "com.android.phone", "com.android.bluetooth", "com.android.wifi", "com.android.nfc", "com.android.networkstack", "com.sec.android.app.factorykeystring", "com.sec.android.app.FactoryTest")
         private val FAST_AD_TOKENS = listOf("ad", "splash", "shake", "tbadk", "pangle", "bytedance.sdk.dp", "qq.e.", "sigmob", "beizi", "anythink", "mbridge", "tanx", "windmill", "tobid")
         private val EXTRA_SHAKE_NAMES = listOf("SplashAd", "ShakeAd", "AdSplash", "TwistAd")
@@ -375,6 +462,18 @@ class DeviceInspector(private val context: Context) {
         private val SHAKE_SORT = compareBy<DetectedShakeAdAppState> { it.riskTier }.thenByDescending { it.isDisabledByTuner }.thenBy { it.appName }
         fun normalizeSettingValue(key: String, raw: String?): String? { val t = raw?.trim() ?: return null; if (key !in ANIM_KEYS) return t; val f = t.toFloatOrNull() ?: return t; return when { f < 0.05f -> "0.0"; abs(f - 0.5f) < 0.05f -> "0.5"; abs(f - 0.85f) < 0.05f -> "0.85"; abs(f - 1.0f) < 0.05f -> "1.0"; else -> ((f * 100f).roundToInt() / 100f).toString() } }
         fun parseThermalTemp(rawText: String?): Float? { val raw = rawText?.trim()?.toFloatOrNull() ?: return null; val c = when { raw in 5000f..125000f -> raw / 1000f; raw in 150f..1250f -> raw / 10f; raw in 5f..125f -> raw; else -> return null }; return round(c * 10f) / 10f }
+        fun parseUser0PackageState(dumpsysLine: String?): Pair<Boolean, Int>? {
+            val line = dumpsysLine?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val installed = INSTALLED_REGEX.find(line)?.groupValues?.get(1)?.toBoolean() ?: return null
+            val enabledCode = ENABLED_CODE_REGEX.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+            return installed to enabledCode
+        }
+        fun hasSubtitleQsTile(qsTilesRaw: String?): Boolean =
+            !qsTilesRaw.isNullOrBlank() && qsTilesRaw.split(',').any { it.trim() == SUBTITLE_QS_TILE_SPEC }
+        fun appendSubtitleQsTile(qsTilesRaw: String?): String {
+            val existing = qsTilesRaw?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+            return if (existing.any { it == SUBTITLE_QS_TILE_SPEC }) existing.joinToString(",") else (existing + SUBTITLE_QS_TILE_SPEC).joinToString(",")
+        }
         private fun fmtC(v: Float?) = if (v != null) String.format(Locale.US, "%.1f°C", v) else "--"
     }
 }

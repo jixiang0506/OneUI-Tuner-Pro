@@ -30,6 +30,7 @@ fun SystemSettingsScreen(
     onApplySetting: (SystemSettingDefinition, String) -> Unit,
     onRestoreSettingDefault: (SystemSettingDefinition) -> Unit,
     onToggleSmartManagerFeature: (SmartManagerFeatureState, Boolean) -> Unit,
+    onRepairSubtitleAssistant: () -> Unit,
     onUndoSnapshot: (Long) -> Unit,
     onToggleAutoLock: (Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -101,9 +102,91 @@ fun SystemSettingsScreen(
                         }
                     }
                 }
+                item(key = "subtitle_repair", contentType = "subtitle_repair") {
+                    SubtitleAssistantRepairCard(uiState.subtitleAssistant, uiState.isBusy, showDetails, onRepairSubtitleAssistant)
+                }
                 items(uiState.smartManagerFeatures, key = { it.definition.id }, contentType = { "smart" }) { f ->
                     SmartManagerCard(f, showDetails, { onToggleSmartManagerFeature(f, it) }, { f.appliedSnapshotId?.let(onUndoSnapshot) })
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleAssistantRepairCard(
+    state: SubtitleAssistantState,
+    isBusy: Boolean,
+    showDetails: Boolean,
+    onRepair: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val needsFix = state.needsRepair
+    val accent = when {
+        !state.anyInstalled -> MaterialTheme.colorScheme.onSurfaceVariant
+        needsFix -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    fun pkgStatus(inst: Boolean, code: Int, en: Boolean) = when {
+        !inst -> "未安装"
+        code == 1 -> "已启用 (enabled=1)"
+        code >= 0 -> "未启用 (enabled=$code)"
+        en -> "已启用"
+        else -> "已禁用"
+    }
+    TunerCard(accentOverride = accent.copy(alpha = if (needsFix) 0.6f else 0.35f), modifier = Modifier.animateContentSize(spring(stiffness = Spring.StiffnessMedium)).testTag("subtitle_repair_card")) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.Subtitles, "字幕助手", tint = accent, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("国行字幕助手与实时字幕", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        when {
+                            !state.anyInstalled -> "未检测到字幕助手包（仍可尝试强行启用）"
+                            needsFix -> "检测到核心包或快捷磁贴异常，导致磁贴自动隐藏"
+                            else -> "宿主包与实时字幕已启用，快捷磁贴正常"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            TunerBadge(if (!state.anyInstalled) "未检出" else if (needsFix) "待修复" else "正常", accent)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TunerBadge("主包: ${pkgStatus(state.subtitlesInstalled, state.subtitlesEnabledCode, state.subtitlesEnabled)}", if (state.subtitlesNeedsEnable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
+            TunerBadge("实时字幕: ${pkgStatus(state.liveCaptionInstalled, state.liveCaptionEnabledCode, state.liveCaptionEnabled)}", if (state.liveCaptionNeedsEnable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)
+        }
+        if (showDetails) {
+            Spacer(Modifier.height(5.dp))
+            Text(
+                "sysui_qs_tiles 磁贴：${if (state.hasQsTile) "已保留 TileServer" else "缺失（修复时自动补回）"}\n目标包：${DeviceInspector.PKG_SAMSUNG_SUBTITLES} / ${DeviceInspector.PKG_SAMSUNG_LIVE_CAPTION}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        if (needsFix || !state.anyInstalled) {
+            Button(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onRepair() },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("repair_subtitle_assistant_button")
+            ) {
+                TunerIconLabel(Icons.Rounded.Build, if (isBusy) "正在修复..." else "一键启用并恢复磁贴", 16.dp)
+            }
+        } else {
+            OutlinedButton(
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onRepair() },
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("repair_subtitle_assistant_button")
+            ) {
+                TunerIconLabel(Icons.Rounded.Refresh, "重新校准并刷新磁贴", 16.dp)
             }
         }
     }

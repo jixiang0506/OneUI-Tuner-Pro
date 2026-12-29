@@ -37,7 +37,6 @@ interface OperationSnapshotDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(entity: OperationSnapshotEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(entities: List<OperationSnapshotEntity>)
     @Update suspend fun update(entity: OperationSnapshotEntity)
-    @Update suspend fun updateAll(entities: List<OperationSnapshotEntity>)
     @Query("DELETE FROM operation_snapshots WHERE status = 'UNDONE'") suspend fun clearUndone()
 }
 

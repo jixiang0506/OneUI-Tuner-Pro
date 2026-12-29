@@ -737,4 +737,152 @@ class ExampleRobolectricTest {
         assertEquals(3, segs.size)
         assertEquals("cmd appops set pkg A default", segs[0])
     }
+
+    @Test
+    fun `subtitle assistant helpers parse user 0 state and preserve qs tile without duplication`() {
+        val disabledLine = "    User 0: ceDataInode=12345 installed=true hidden=false suspended=false enabled=0 instant=false"
+        val enabledLine = "    User 0: ceDataInode=12345 installed=true hidden=false suspended=false enabled=1 instant=false"
+        assertEquals(true to 0, DeviceInspector.parseUser0PackageState(disabledLine))
+        assertEquals(true to 1, DeviceInspector.parseUser0PackageState(enabledLine))
+        assertEquals(null, DeviceInspector.parseUser0PackageState(""))
+        assertEquals(null, DeviceInspector.parseUser0PackageState("no package data"))
+
+        val withTile = "Wifi,Bluetooth,${DeviceInspector.SUBTITLE_QS_TILE_SPEC},RotationLock"
+        assertTrue(DeviceInspector.hasSubtitleQsTile(withTile))
+        assertEquals(withTile, DeviceInspector.appendSubtitleQsTile(withTile))
+
+        val withoutTile = "Wifi,Bluetooth"
+        assertFalse(DeviceInspector.hasSubtitleQsTile(withoutTile))
+        assertEquals(
+            "Wifi,Bluetooth,${DeviceInspector.SUBTITLE_QS_TILE_SPEC}",
+            DeviceInspector.appendSubtitleQsTile(withoutTile)
+        )
+
+        val broken = com.example.data.engine.SubtitleAssistantState(
+            subtitlesInstalled = true,
+            subtitlesEnabledCode = 0,
+            subtitlesEnabled = false,
+            liveCaptionInstalled = true,
+            liveCaptionEnabledCode = 0,
+            liveCaptionEnabled = false,
+            hasQsTile = true
+        )
+        assertTrue(broken.needsRepair)
+        assertTrue(broken.subtitlesNeedsEnable)
+        assertTrue(broken.liveCaptionNeedsEnable)
+        assertFalse(broken.tileNeedsRestore)
+
+        val missingTile = broken.copy(
+            subtitlesEnabledCode = 1,
+            subtitlesEnabled = true,
+            liveCaptionEnabledCode = 1,
+            liveCaptionEnabled = true,
+            hasQsTile = false
+        )
+        assertTrue(missingTile.needsRepair)
+        assertTrue(missingTile.tileNeedsRestore)
+
+        val healthy = missingTile.copy(hasQsTile = true)
+        assertFalse(healthy.needsRepair)
+    }
+
+    @Test
+    fun `repairSubtitleAssistant enforces shizuku enables both packages preserves tile and verifies state`() = runTest {
+        val state = com.example.data.engine.SubtitleAssistantState(
+            subtitlesInstalled = true,
+            subtitlesEnabledCode = 0,
+            subtitlesEnabled = false,
+            liveCaptionInstalled = true,
+            liveCaptionEnabledCode = 0,
+            liveCaptionEnabled = false,
+            hasQsTile = true
+        )
+
+        // Fails honestly when Shizuku is unavailable
+        val unauthorizedOutcome = repository.repairSubtitleAssistant(state)
+        assertFalse(unauthorizedOutcome.success)
+
+        // Seed stray applied snapshots for both packages
+        val now = System.currentTimeMillis()
+        db.operationSnapshotDao().insertAll(
+            listOf(
+                com.example.data.local.OperationSnapshotEntity(
+                    operationKey = "pkg:${DeviceInspector.PKG_SAMSUNG_SUBTITLES}",
+                    category = OperationCategory.CARRIER_TELEMETRY,
+                    title = "停用组件 · 字幕助手",
+                    targetIdentifier = DeviceInspector.PKG_SAMSUNG_SUBTITLES,
+                    previousValue = "enabled",
+                    appliedValue = "disabled-user",
+                    applyCommand = "pm disable-user --user 0 ${DeviceInspector.PKG_SAMSUNG_SUBTITLES}",
+                    undoCommand = "pm enable ${DeviceInspector.PKG_SAMSUNG_SUBTITLES}",
+                    executionMode = com.example.data.local.ExecutionMode.SHIZUKU,
+                    status = OperationStatus.APPLIED,
+                    createdAtMillis = now,
+                    updatedAtMillis = now
+                )
+            )
+        )
+
+        // 1. Existing tile preserved without duplication and dumpsys confirms enabled=1
+        val cmds = mutableListOf<String>()
+        val existingTiles = "Wifi,${DeviceInspector.SUBTITLE_QS_TILE_SPEC},RotationLock"
+        shizukuBridge.setTestExecutorForUnitTest { cmd ->
+            cmds.add(cmd)
+            if (cmd.contains("dumpsys package")) {
+                ShellExecutionResult(
+                    0,
+                    "::SUB::\nUser 0: installed=true enabled=1\n::LC::\nUser 0: installed=true enabled=1\n::QT::\n$existingTiles",
+                    ""
+                )
+            } else {
+                ShellExecutionResult(0, "", "")
+            }
+        }
+        val okOutcome = repository.repairSubtitleAssistant(state)
+        assertTrue(okOutcome.success)
+        assertTrue(cmds.any { it.contains("pm enable --user 0 ${DeviceInspector.PKG_SAMSUNG_SUBTITLES}") })
+        assertTrue(cmds.any { it.contains("pm enable --user 0 ${DeviceInspector.PKG_SAMSUNG_LIVE_CAPTION}") })
+        assertTrue(cmds.none { it.contains("settings put secure sysui_qs_tiles") })
+        assertTrue(cmds.any { it.contains("cmd statusbar add-tile ${DeviceInspector.SUBTITLE_QS_TILE_COMPONENT}") })
+        assertEquals(0, repository.activeSnapshots.first().size)
+
+        // 2. Missing tile is appended automatically
+        cmds.clear()
+        shizukuBridge.setTestExecutorForUnitTest { cmd ->
+            cmds.add(cmd)
+            if (cmd.contains("dumpsys package")) {
+                ShellExecutionResult(
+                    0,
+                    "::SUB::\nUser 0: installed=true enabled=1\n::LC::\nUser 0: installed=true enabled=1\n::QT::\nWifi,Bluetooth",
+                    ""
+                )
+            } else {
+                ShellExecutionResult(0, "", "")
+            }
+        }
+        val appendOutcome = repository.repairSubtitleAssistant(state.copy(hasQsTile = false))
+        assertTrue(appendOutcome.success)
+        assertTrue(
+            cmds.any {
+                it.contains("settings put secure sysui_qs_tiles \"Wifi,Bluetooth,${DeviceInspector.SUBTITLE_QS_TILE_SPEC}\"")
+            }
+        )
+
+        // 3. Returns honest failure if dumpsys verification still shows enabled=0
+        shizukuBridge.setTestExecutorForUnitTest { cmd ->
+            if (cmd.contains("dumpsys package")) {
+                ShellExecutionResult(
+                    0,
+                    "::SUB::\nUser 0: installed=true enabled=0\n::LC::\nUser 0: installed=true enabled=1\n::QT::\n$existingTiles",
+                    ""
+                )
+            } else {
+                ShellExecutionResult(0, "", "")
+            }
+        }
+        val verifyFail = repository.repairSubtitleAssistant(state)
+        assertFalse(verifyFail.success)
+        assertTrue(verifyFail.messageZh.contains("enabled=0"))
+    }
 }
+

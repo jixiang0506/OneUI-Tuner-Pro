@@ -163,6 +163,7 @@ private fun StarShieldAppShell(vm: TunerViewModel, st: TunerUiState) {
                                 onUndoAll = vm::undoAllApplied,
                                 onSyncPreExisting = vm::syncPreExistingChangesToLedger,
                                 onApplyPreset = vm::applyPreset,
+                                onRepairSubtitleAssistant = vm::repairSubtitleAssistant,
                                 onNavigateToSettings = {},
                                 onNavigateToPurifyApps = {},
                                 onNavigateToPurifyAds = {},
@@ -187,6 +188,7 @@ private fun StarShieldAppShell(vm: TunerViewModel, st: TunerUiState) {
                                         onUndoAll = vm::undoAllApplied,
                                         onSyncPreExisting = vm::syncPreExistingChangesToLedger,
                                         onApplyPreset = vm::applyPreset,
+                                        onRepairSubtitleAssistant = vm::repairSubtitleAssistant,
                                         onNavigateToSettings = { go(SettingsRoute) },
                                         onNavigateToPurifyApps = { vm.setPurifyTab(0); go(PurifyRoute) },
                                         onNavigateToPurifyAds = { vm.setPurifyTab(1); go(PurifyRoute) },
@@ -194,7 +196,7 @@ private fun StarShieldAppShell(vm: TunerViewModel, st: TunerUiState) {
                                     )
                                 }
                                 composable<SettingsRoute> {
-                                    SystemSettingsScreen(st, vm::setSettingSubcategoryFilter, vm::applySystemSetting, vm::restoreSettingDefault, vm::toggleSmartManagerFeature, vm::undoSnapshot, vm::setAutoLockSettings)
+                                    SystemSettingsScreen(st, vm::setSettingSubcategoryFilter, vm::applySystemSetting, vm::restoreSettingDefault, vm::toggleSmartManagerFeature, vm::repairSubtitleAssistant, vm::undoSnapshot, vm::setAutoLockSettings)
                                 }
                                 composable<PurifyRoute> {
                                     PurifyCenterScreen(

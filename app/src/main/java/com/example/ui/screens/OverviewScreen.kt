@@ -45,6 +45,7 @@ fun OverviewScreen(
     onUndoAll: () -> Unit,
     onSyncPreExisting: () -> Unit,
     onApplyPreset: (String) -> Unit,
+    onRepairSubtitleAssistant: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToPurifyApps: () -> Unit,
     onNavigateToPurifyAds: () -> Unit,
@@ -85,6 +86,7 @@ fun OverviewScreen(
                     onUndoAll = onUndoAll,
                     onSyncPreExisting = onSyncPreExisting,
                     onApplyPreset = onApplyPreset,
+                    onRepairSubtitleAssistant = onRepairSubtitleAssistant,
                     onNavigateToSettings = onNavigateToSettings,
                     onNavigateToPurifyApps = onNavigateToPurifyApps,
                     onNavigateToPurifyAds = onNavigateToPurifyAds,
@@ -169,6 +171,7 @@ private fun ColumnScope.OnlineOverviewContent(
     onUndoAll: () -> Unit,
     onSyncPreExisting: () -> Unit,
     onApplyPreset: (String) -> Unit,
+    onRepairSubtitleAssistant: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToPurifyApps: () -> Unit,
     onNavigateToPurifyAds: () -> Unit,
@@ -227,6 +230,17 @@ private fun ColumnScope.OnlineOverviewContent(
                             TunerIconLabel(Icons.Rounded.Sync, "接管已有调校 (${uiState.preExistingModifiedCount})", 15.dp)
                         }
                     }
+                }
+            }
+            if (uiState.subtitleAssistant.needsRepair) {
+                Button(
+                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onRepairSubtitleAssistant() },
+                    enabled = !uiState.isBusy,
+                    colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("overview_repair_subtitle_button")
+                ) {
+                    TunerIconLabel(Icons.Rounded.Subtitles, "检测到字幕助手被禁用 · 一键修复", 15.dp)
                 }
             }
         }
