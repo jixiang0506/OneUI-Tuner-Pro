@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+
     steps:
       - uses: actions/checkout@v4
 
@@ -22,9 +23,43 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Generate debug keystore
+      - name: Check fixed keystore sources
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -n "$SECRET_KEYSTORE_B64" ] || [ -s debug.keystore.base64 ] || [ -s debug.keystore ]; then
+            echo "HAS_FIXED_KEY=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_FIXED_KEY=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Restore/save cached debug keystore
+        if: env.HAS_FIXED_KEY != 'true'
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: sanxing-debug-keystore-${{ github.run_id }}
+          restore-keys: |
+            sanxing-debug-keystore-
+
+      - name: Prepare debug keystore
+        id: keystore
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            printf '%s' "$SECRET_KEYSTORE_B64" | sed '1s/^\xEF\xBB\xBF//' | tr -d '[:space:]' | base64 -d > debug.keystore
+            KEY_SOURCE="GitHub Secret (DEBUG_KEYSTORE_BASE64)"
+          elif [ -s debug.keystore.base64 ]; then
+            sed '1s/^\xEF\xBB\xBF//' debug.keystore.base64 | tr -d '[:space:]' | base64 -d > debug.keystore
+            KEY_SOURCE="仓库文件 (debug.keystore.base64)"
+          elif [ -s debug.keystore ]; then
+            if [ "${HAS_FIXED_KEY}" = "true" ]; then
+              KEY_SOURCE="仓库文件 (debug.keystore)"
+            else
+              KEY_SOURCE="Actions 缓存固定签名（7 天内自动续期）"
+            fi
+          else
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -alias androiddebugkey \
@@ -34,7 +69,16 @@ jobs:
               -storepass android \
               -keypass android \
               -dname "CN=Android Debug,O=Android,C=US"
+            KEY_SOURCE="首次自动生成并已写入 Actions 缓存（后续构建将自动复用同一签名）"
           fi
+          if ! CERT_SHA256=$(keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey | grep -i "SHA-256" | head -n 1 | sed 's/.*SHA-256):[[:space:]]*//'); then
+            echo "::error::无法读取 debug.keystore（若使用 DEBUG_KEYSTORE_BASE64，请确认粘贴的是完整的 Base64 内容且别名/密码为默认 androiddebugkey / android）"
+            exit 1
+          fi
+          echo "source=${KEY_SOURCE}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "Key source: ${KEY_SOURCE}"
+          echo "Cert SHA-256: ${CERT_SHA256}"
 
       - name: Build Debug APK
         run: chmod +x ./gradlew && ./gradlew assembleDebug --stacktrace
@@ -44,11 +88,16 @@ jobs:
         run: |
           COMMIT_MSG=$(git log -1 --pretty=%B | sed '/^[[:space:]]*$/d')
           SHORT_SHA=$(git rev-parse --short HEAD)
+          EOF_MARKER="RELEASE_NOTES_EOF_${GITHUB_RUN_ID}"
           {
-            echo "body<<EOF"
+            echo "body<<${EOF_MARKER}"
             echo "### 本次更新内容 (${SHORT_SHA})"
             echo "${COMMIT_MSG}"
-            echo "EOF"
+            echo ""
+            echo "---"
+            echo "**签名来源**：${{ steps.keystore.outputs.source }}"
+            echo "**证书指纹 (SHA-256)**：\`${{ steps.keystore.outputs.sha256 }}\`"
+            echo "${EOF_MARKER}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Upload to Release
